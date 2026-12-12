@@ -1,8 +1,8 @@
 package com.iteleme.backend.service.impl;
 
 import com.iteleme.backend.constant.BusinessStatus;
+import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.FoodStatus;
-import com.iteleme.backend.constant.UserRole;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.dto.CartItemSaveRequest;
 import com.iteleme.backend.dto.CartItemUpdateRequest;
@@ -12,10 +12,10 @@ import com.iteleme.backend.entity.Food;
 import com.iteleme.backend.exception.BadRequestException;
 import com.iteleme.backend.exception.NotFoundException;
 import com.iteleme.backend.exception.ForbiddenException;
-import com.iteleme.backend.mapper.BusinessMapper;
 import com.iteleme.backend.mapper.CartMapper;
-import com.iteleme.backend.mapper.FoodMapper;
+import com.iteleme.backend.service.AccessService;
 import com.iteleme.backend.service.CartService;
+import com.iteleme.backend.service.support.EntityLookupSupport;
 import com.iteleme.backend.vo.CartItemVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,12 +28,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CartServiceImpl implements CartService {
     private final CartMapper cartMapper;
-    private final BusinessMapper businessMapper;
-    private final FoodMapper foodMapper;
+    private final AccessService accessService;
+    private final EntityLookupSupport entityLookupSupport;
 
     @Override
     public List<CartItemVO> list(Integer businessId) {
-        ensureCustomer();
+        accessService.ensureCustomer();
         Integer userId = CurrentUserContext.userId();
         List<Cart> carts = cartMapper.list(userId, businessId);
         List<CartItemVO> result = new ArrayList<>(carts.size());
@@ -46,17 +46,17 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public CartItemVO add(CartItemSaveRequest request) {
-        ensureCustomer();
-        int quantity = request.quantity() == null ? 1 : request.quantity();
-        if (quantity < 1) {
+        accessService.ensureCustomer();
+        int quantity = request.quantity() == null ? CommonConstants.DEFAULT_CART_QUANTITY : request.quantity();
+        if (quantity < CommonConstants.MIN_CART_QUANTITY) {
             throw new BadRequestException("数量必须大于0");
         }
 
-        Business business = loadBusiness(request.businessId());
+        Business business = entityLookupSupport.requireActiveBusiness(request.businessId());
         if (business.getStatus() == BusinessStatus.CLOSED) {
             throw new ForbiddenException("商家已打烊");
         }
-        Food food = loadFood(request.foodId());
+        Food food = entityLookupSupport.requireFood(request.foodId());
         if (!food.getBusinessId().equals(business.getId())) {
             throw new BadRequestException("商品不属于该商家");
         }
@@ -82,7 +82,7 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public CartItemVO update(Integer foodId, CartItemUpdateRequest request) {
-        ensureCustomer();
+        accessService.ensureCustomer();
         Cart cart = loadCart(foodId);
         cartMapper.updateQuantity(cart.getUserId(), cart.getFoodId(), request.quantity());
         cart.setQuantity(request.quantity());
@@ -92,7 +92,7 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public void remove(Integer foodId) {
-        ensureCustomer();
+        accessService.ensureCustomer();
         Cart cart = loadCart(foodId);
         cartMapper.deleteByUserAndFood(cart.getUserId(), cart.getFoodId());
     }
@@ -100,19 +100,13 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public void clear(Integer businessId) {
-        ensureCustomer();
+        accessService.ensureCustomer();
         Integer userId = CurrentUserContext.userId();
         if (businessId == null) {
             cartMapper.clearByUser(userId);
             return;
         }
         cartMapper.clearByUserAndBusiness(userId, businessId);
-    }
-
-    private void ensureCustomer() {
-        if (CurrentUserContext.role() != UserRole.CUSTOMER) {
-            throw new ForbiddenException("无权限操作");
-        }
     }
 
     private Cart loadCart(Integer foodId) {
@@ -123,25 +117,9 @@ public class CartServiceImpl implements CartService {
         return cart;
     }
 
-    private Business loadBusiness(Integer businessId) {
-        Business business = businessMapper.findById(businessId);
-        if (business == null || business.getStatus() == BusinessStatus.DELETED) {
-            throw new NotFoundException("商家不存在");
-        }
-        return business;
-    }
-
-    private Food loadFood(Integer foodId) {
-        Food food = foodMapper.findById(foodId);
-        if (food == null) {
-            throw new NotFoundException("商品不存在");
-        }
-        return food;
-    }
-
     private CartItemVO toVO(Cart cart) {
-        Business business = loadBusiness(cart.getBusinessId());
-        Food food = loadFood(cart.getFoodId());
+        Business business = entityLookupSupport.requireActiveBusiness(cart.getBusinessId());
+        Food food = entityLookupSupport.requireFood(cart.getFoodId());
         return new CartItemVO(cart, business, food);
     }
 }

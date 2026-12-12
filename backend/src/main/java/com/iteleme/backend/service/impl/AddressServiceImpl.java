@@ -3,6 +3,7 @@ package com.iteleme.backend.service.impl;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.dto.DeliveryAddressSaveRequest;
 import com.iteleme.backend.entity.DeliveryAddress;
+import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.GenderType;
 import com.iteleme.backend.exception.NotFoundException;
 import com.iteleme.backend.mapper.AddressMapper;
@@ -34,15 +35,15 @@ public class AddressServiceImpl implements AddressService {
     @Transactional
     public DeliveryAddressVO create(DeliveryAddressSaveRequest request) {
         Integer userId = CurrentUserContext.userId();
-        DeliveryAddress address = new DeliveryAddress(
-                addressMapper.nextId(),
-                userId,
-                request.address(),
-                request.contactName(),
-                request.contactTel(),
-                request.contactGender() == null ? GenderType.SECRET : request.contactGender(),
-                0
-        );
+        DeliveryAddress address = DeliveryAddress.builder()
+                .id(addressMapper.nextId())
+                .userId(userId)
+                .address(request.address())
+                .contactName(request.contactName())
+                .contactTel(request.contactTel())
+                .contactGender(request.contactGender() == null ? GenderType.SECRET : request.contactGender())
+                .isDeleted(CommonConstants.NOT_DELETED)
+                .build();
         addressMapper.insert(address);
         return DeliveryAddressVO.from(address);
     }
@@ -55,7 +56,7 @@ public class AddressServiceImpl implements AddressService {
         address.setContactName(request.contactName());
         address.setContactTel(request.contactTel());
         address.setContactGender(request.contactGender() == null ? address.getContactGender() : request.contactGender());
-        address.setIsDeleted(0);
+        address.setIsDeleted(CommonConstants.NOT_DELETED);
         addressMapper.update(address);
         return DeliveryAddressVO.from(address);
     }

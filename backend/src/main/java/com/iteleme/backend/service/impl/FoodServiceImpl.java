@@ -1,17 +1,15 @@
 package com.iteleme.backend.service.impl;
 
-import com.iteleme.backend.constant.BusinessStatus;
+import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.FoodStatus;
 import com.iteleme.backend.dto.FoodSaveRequest;
 import com.iteleme.backend.dto.FoodStatusRequest;
-import com.iteleme.backend.entity.Business;
 import com.iteleme.backend.entity.Food;
 import com.iteleme.backend.exception.BadRequestException;
-import com.iteleme.backend.exception.NotFoundException;
-import com.iteleme.backend.mapper.BusinessMapper;
 import com.iteleme.backend.mapper.FoodMapper;
 import com.iteleme.backend.service.AccessService;
 import com.iteleme.backend.service.FoodService;
+import com.iteleme.backend.service.support.EntityLookupSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +21,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class FoodServiceImpl implements FoodService {
     private final FoodMapper foodMapper;
-    private final BusinessMapper businessMapper;
     private final AccessService accessService;
+    private final EntityLookupSupport entityLookupSupport;
 
     @Override
     public List<Food> list(Integer businessId, FoodStatus status, String keyword) {
@@ -33,26 +31,26 @@ public class FoodServiceImpl implements FoodService {
 
     @Override
     public Food get(Integer id) {
-        return loadFood(id);
+        return entityLookupSupport.requireFood(id);
     }
 
     @Override
     @Transactional
     public Food create(FoodSaveRequest request) {
-        ensureBusinessActive(request.businessId());
+        entityLookupSupport.requireActiveBusiness(request.businessId());
         accessService.ensureBusinessOwner(request.businessId());
 
-        Food food = new Food(
-                foodMapper.nextId(),
-                request.name(),
-                request.description(),
-                request.image(),
-                request.price(),
-                request.businessId(),
-                request.stock() == null ? 0 : request.stock(),
-                0,
-                request.status() == null ? FoodStatus.ONLINE : request.status()
-        );
+        Food food = Food.builder()
+                .id(foodMapper.nextId())
+                .name(request.name())
+                .description(request.description())
+                .image(request.image())
+                .price(request.price())
+                .businessId(request.businessId())
+                .stock(request.stock() == null ? CommonConstants.DEFAULT_STOCK : request.stock())
+                .reservedStock(CommonConstants.INITIAL_RESERVED_STOCK)
+                .status(request.status() == null ? FoodStatus.ONLINE : request.status())
+                .build();
         foodMapper.insert(food);
         return food;
     }
@@ -60,7 +58,7 @@ public class FoodServiceImpl implements FoodService {
     @Override
     @Transactional
     public Food update(Integer id, FoodSaveRequest request) {
-        Food food = loadFood(id);
+        Food food = entityLookupSupport.requireFood(id);
         accessService.ensureBusinessOwner(food.getBusinessId());
         if (request.businessId() != null && !request.businessId().equals(food.getBusinessId())) {
             throw new BadRequestException("不允许修改商品所属商家");
@@ -84,23 +82,8 @@ public class FoodServiceImpl implements FoodService {
     @Override
     @Transactional
     public void status(Integer id, FoodStatusRequest request) {
-        Food food = loadFood(id);
+        Food food = entityLookupSupport.requireFood(id);
         accessService.ensureBusinessOwner(food.getBusinessId());
         foodMapper.updateStatus(id, request.status());
-    }
-
-    private void ensureBusinessActive(Integer businessId) {
-        Business business = businessMapper.findById(businessId);
-        if (business == null || business.getStatus() == BusinessStatus.DELETED) {
-            throw new NotFoundException("商家不存在");
-        }
-    }
-
-    private Food loadFood(Integer id) {
-        Food food = foodMapper.findById(id);
-        if (food == null) {
-            throw new NotFoundException("商品不存在");
-        }
-        return food;
     }
 }

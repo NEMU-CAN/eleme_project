@@ -16,6 +16,13 @@ public class AccessServiceImpl implements AccessService {
     private final BusinessAdminMapper businessAdminMapper;
 
     @Override
+    public void ensureCustomer() {
+        if (CurrentUserContext.role() != UserRole.CUSTOMER) {
+            throw new ForbiddenException("无权限操作");
+        }
+    }
+
+    @Override
     public void ensureBusinessOwner(Integer businessId) {
         UserRole role = CurrentUserContext.role();
         if (role != UserRole.BUSINESS && role != UserRole.ADMIN) {

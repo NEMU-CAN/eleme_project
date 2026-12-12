@@ -10,7 +10,6 @@ import com.iteleme.backend.entity.Business;
 import com.iteleme.backend.entity.BusinessAdmin;
 import com.iteleme.backend.entity.Taste;
 import com.iteleme.backend.entity.User;
-import com.iteleme.backend.exception.ForbiddenException;
 import com.iteleme.backend.exception.NotFoundException;
 import com.iteleme.backend.mapper.BusinessAdminMapper;
 import com.iteleme.backend.mapper.BusinessMapper;
@@ -19,6 +18,7 @@ import com.iteleme.backend.mapper.TasteMapper;
 import com.iteleme.backend.mapper.UserMapper;
 import com.iteleme.backend.service.AccessService;
 import com.iteleme.backend.service.BusinessService;
+import com.iteleme.backend.service.support.EntityLookupSupport;
 import com.iteleme.backend.vo.BusinessVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -36,6 +36,7 @@ public class BusinessServiceImpl implements BusinessService {
     private final TasteMapper tasteMapper;
     private final UserMapper userMapper;
     private final AccessService accessService;
+    private final EntityLookupSupport entityLookupSupport;
 
     @Override
     public List<Business> list(Integer tasteId, BusinessStatus status, String keyword) {
@@ -54,7 +55,7 @@ public class BusinessServiceImpl implements BusinessService {
 
     @Override
     public BusinessVO get(Integer id) {
-        Business business = loadBusiness(id);
+        Business business = entityLookupSupport.requireActiveBusiness(id);
         return new BusinessVO(business, foodMapper.list(id, FoodStatus.ONLINE, null));
     }
 
@@ -65,17 +66,17 @@ public class BusinessServiceImpl implements BusinessService {
         validateTaste(request.tasteId());
 
         Integer businessId = businessMapper.nextId();
-        Business business = new Business(
-                businessId,
-                request.name(),
-                request.address(),
-                request.description(),
-                request.image(),
-                request.tasteId(),
-                defaultStartPrice(request.startPrice()),
-                defaultDeliveryPrice(request.deliveryPrice()),
-                request.status() == null ? BusinessStatus.OPEN : request.status()
-        );
+        Business business = Business.builder()
+                .id(businessId)
+                .name(request.name())
+                .address(request.address())
+                .description(request.description())
+                .image(request.image())
+                .tasteId(request.tasteId())
+                .startPrice(defaultPrice(request.startPrice()))
+                .deliveryPrice(defaultPrice(request.deliveryPrice()))
+                .status(request.status() == null ? BusinessStatus.OPEN : request.status())
+                .build();
         businessMapper.insert(business);
 
         BusinessAdmin admin = new BusinessAdmin(businessAdminMapper.nextId(), currentUserId, businessId);
@@ -93,7 +94,7 @@ public class BusinessServiceImpl implements BusinessService {
     @Override
     @Transactional
     public BusinessVO update(Integer id, BusinessSaveRequest request) {
-        Business business = loadBusiness(id);
+        Business business = entityLookupSupport.requireActiveBusiness(id);
         accessService.ensureBusinessOwner(id);
         validateTaste(request.tasteId() == null ? business.getTasteId() : request.tasteId());
 
@@ -113,17 +114,9 @@ public class BusinessServiceImpl implements BusinessService {
     @Override
     @Transactional
     public void status(Integer id, BusinessStatusRequest request) {
-        Business business = loadBusiness(id);
+        Business business = entityLookupSupport.requireActiveBusiness(id);
         accessService.ensureBusinessOwner(id);
         businessMapper.updateStatus(business.getId(), request.status());
-    }
-
-    private Business loadBusiness(Integer id) {
-        Business business = businessMapper.findById(id);
-        if (business == null || BusinessStatus.DELETED == business.getStatus()) {
-            throw new NotFoundException("商家不存在");
-        }
-        return business;
     }
 
     private void validateTaste(Integer tasteId) {
@@ -133,11 +126,7 @@ public class BusinessServiceImpl implements BusinessService {
         }
     }
 
-    private BigDecimal defaultStartPrice(BigDecimal startPrice) {
-        return startPrice == null ? BigDecimal.ZERO : startPrice;
-    }
-
-    private BigDecimal defaultDeliveryPrice(BigDecimal deliveryPrice) {
-        return deliveryPrice == null ? BigDecimal.ZERO : deliveryPrice;
+    private BigDecimal defaultPrice(BigDecimal price) {
+        return price == null ? BigDecimal.ZERO : price;
     }
 }
