@@ -3,6 +3,7 @@ package com.iteleme.backend.service.impl;
 import com.iteleme.backend.common.FieldErrorVO;
 import com.iteleme.backend.config.JwtUtil;
 import com.iteleme.backend.constant.UserRole;
+import com.iteleme.backend.constant.UserStatusConstants;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.dto.UserCreateRequest;
 import com.iteleme.backend.dto.UserUpdateRequest;
@@ -39,17 +40,16 @@ public class UserServiceImpl implements UserService {
         if (userMapper.findByPhone(request.phone()) != null) {
             throw new ConflictException("手机号已存在", java.util.List.of(new FieldErrorVO("phone", "手机号已存在")));
         }
-        User user = new User(
-                userMapper.nextId(),
-                request.nickname(),
-                request.password(),
-                request.phone(),
-                request.avatar(),
-                request.gender(),
-                UserRole.CUSTOMER,
-                0,
-                null
-        );
+        User user = User.builder()
+                .id(userMapper.nextId())
+                .nickname(request.nickname())
+                .password(request.password())
+                .phone(request.phone())
+                .avatar(request.avatar())
+                .gender(request.gender())
+                .role(UserRole.CUSTOMER)
+                .status(UserStatusConstants.ACTIVE)
+                .build();
         userMapper.insert(user);
         return UserVO.from(user);
     }
@@ -64,7 +64,7 @@ public class UserServiceImpl implements UserService {
         if (user == null || !password.equals(user.getPassword())) {
             throw new UnauthorizedException("手机号或密码错误");
         }
-        if (user.getStatus() != 0) {
+        if (!UserStatusConstants.isActive(user.getStatus())) {
             throw new ForbiddenException("账号已禁用");
         }
         String token = jwtUtil.create(user.getId(), user.getRole());
@@ -126,7 +126,7 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public void deleteAccount() {
         User user = loadCurrentUser();
-        user.setStatus(-1);
+        user.setStatus(UserStatusConstants.DISABLED);
         user.setCurrentTokenHash(null);
         userMapper.update(user);
     }

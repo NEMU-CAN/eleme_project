@@ -1,5 +1,6 @@
 package com.iteleme.backend.service.support;
 
+import com.iteleme.backend.constant.UserStatusConstants;
 import com.iteleme.backend.entity.User;
 import com.iteleme.backend.exception.ForbiddenException;
 import com.iteleme.backend.exception.NotFoundException;
@@ -26,7 +27,7 @@ public class UserValidator {
         if (user == null) {
             throw new NotFoundException("用户不存在");
         }
-        if (user.getStatus() != 0) {
+        if (!UserStatusConstants.isActive(user.getStatus())) {
             throw new ForbiddenException("账号已禁用");
         }
         return user;

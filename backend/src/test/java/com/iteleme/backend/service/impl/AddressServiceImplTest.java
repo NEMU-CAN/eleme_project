@@ -1,6 +1,5 @@
 package com.iteleme.backend.service.impl;
 
-import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.GenderType;
 import com.iteleme.backend.constant.UserRole;
 import com.iteleme.backend.context.CurrentUserContext;
@@ -55,7 +54,7 @@ class AddressServiceImplTest {
         assertEquals(1001, saved.getId());
         assertEquals(10, saved.getUserId());
         assertEquals(GenderType.SECRET, saved.getContactGender());
-        assertEquals(CommonConstants.NOT_DELETED, saved.getIsDeleted());
+        assertEquals(DeliveryAddress.NOT_DELETED, saved.getIsDeleted());
         assertEquals("软件园A座", vo.address());
     }
 

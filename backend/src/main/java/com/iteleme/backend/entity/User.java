@@ -3,10 +3,12 @@ package com.iteleme.backend.entity;
 import com.iteleme.backend.constant.GenderType;
 import com.iteleme.backend.constant.UserRole;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Data
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class User {

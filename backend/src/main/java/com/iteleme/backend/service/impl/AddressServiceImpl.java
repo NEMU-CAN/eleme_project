@@ -3,7 +3,6 @@ package com.iteleme.backend.service.impl;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.dto.DeliveryAddressSaveRequest;
 import com.iteleme.backend.entity.DeliveryAddress;
-import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.GenderType;
 import com.iteleme.backend.exception.NotFoundException;
 import com.iteleme.backend.mapper.AddressMapper;
@@ -42,7 +41,7 @@ public class AddressServiceImpl implements AddressService {
                 .contactName(request.contactName())
                 .contactTel(request.contactTel())
                 .contactGender(request.contactGender() == null ? GenderType.SECRET : request.contactGender())
-                .isDeleted(CommonConstants.NOT_DELETED)
+                .isDeleted(DeliveryAddress.NOT_DELETED)
                 .build();
         addressMapper.insert(address);
         return DeliveryAddressVO.from(address);
@@ -56,7 +55,7 @@ public class AddressServiceImpl implements AddressService {
         address.setContactName(request.contactName());
         address.setContactTel(request.contactTel());
         address.setContactGender(request.contactGender() == null ? address.getContactGender() : request.contactGender());
-        address.setIsDeleted(CommonConstants.NOT_DELETED);
+        address.setIsDeleted(DeliveryAddress.NOT_DELETED);
         addressMapper.update(address);
         return DeliveryAddressVO.from(address);
     }

@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class DeliveryAddress {
+    public static final int NOT_DELETED = 0;
+
     private Integer id;
     private Integer userId;
     private String address;

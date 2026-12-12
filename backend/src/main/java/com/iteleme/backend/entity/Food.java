@@ -13,6 +13,9 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Food {
+    public static final int DEFAULT_STOCK = 0;
+    public static final int INITIAL_RESERVED_STOCK = 0;
+
     private Integer id;
     private String name;
     private String description;

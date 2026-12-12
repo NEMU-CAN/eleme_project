@@ -1,6 +1,5 @@
 package com.iteleme.backend.service.impl;
 
-import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.FoodStatus;
 import com.iteleme.backend.dto.FoodSaveRequest;
 import com.iteleme.backend.dto.FoodStatusRequest;
@@ -47,8 +46,8 @@ public class FoodServiceImpl implements FoodService {
                 .image(request.image())
                 .price(request.price())
                 .businessId(request.businessId())
-                .stock(request.stock() == null ? CommonConstants.DEFAULT_STOCK : request.stock())
-                .reservedStock(CommonConstants.INITIAL_RESERVED_STOCK)
+                .stock(request.stock() == null ? Food.DEFAULT_STOCK : request.stock())
+                .reservedStock(Food.INITIAL_RESERVED_STOCK)
                 .status(request.status() == null ? FoodStatus.ONLINE : request.status())
                 .build();
         foodMapper.insert(food);

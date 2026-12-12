@@ -3,7 +3,6 @@ package com.iteleme.backend.service.impl;
 import com.iteleme.backend.common.FieldErrorVO;
 import com.iteleme.backend.common.PageResult;
 import com.iteleme.backend.constant.BusinessStatus;
-import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.FoodStatus;
 import com.iteleme.backend.constant.OrderStatus;
 import com.iteleme.backend.constant.UserRole;
@@ -23,13 +22,14 @@ import com.iteleme.backend.exception.ForbiddenException;
 import com.iteleme.backend.exception.NotFoundException;
 import com.iteleme.backend.mapper.AddressMapper;
 import com.iteleme.backend.mapper.CartMapper;
-import com.iteleme.backend.mapper.FoodMapper;
 import com.iteleme.backend.mapper.OrderMapper;
-import com.iteleme.backend.mapper.UserMapper;
 import com.iteleme.backend.service.AccessService;
 import com.iteleme.backend.service.OrderService;
+import com.iteleme.backend.service.order.OrderSnapshotAssembler;
+import com.iteleme.backend.service.order.OrderStockManager;
+import com.iteleme.backend.service.order.OrderTransitionValidator;
 import com.iteleme.backend.service.support.EntityLookupSupport;
-import com.iteleme.backend.vo.DeliveryAddressVO;
+import com.iteleme.backend.service.support.UserValidator;
 import com.iteleme.backend.vo.OrderDetailVO;
 import com.iteleme.backend.vo.OrderSummaryVO;
 import lombok.RequiredArgsConstructor;
@@ -42,25 +42,26 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.ToIntBiFunction;
 
 @Service
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
     private final OrderMapper orderMapper;
     private final CartMapper cartMapper;
-    private final FoodMapper foodMapper;
     private final AddressMapper addressMapper;
-    private final UserMapper userMapper;
     private final AccessService accessService;
+    private final UserValidator userValidator;
     private final EntityLookupSupport entityLookupSupport;
+    private final OrderStockManager orderStockManager;
+    private final OrderTransitionValidator orderTransitionValidator;
+    private final OrderSnapshotAssembler orderSnapshotAssembler;
 
     @Override
     @Transactional
     public OrderDetailVO create(OrderCreateRequest request) {
         accessService.ensureCustomer();
         Integer userId = CurrentUserContext.userId();
-        User user = loadCurrentUser();
+        User user = userValidator.requireActive(userId);
         List<Cart> carts = cartMapper.list(userId, request.businessId());
         if (carts.isEmpty()) {
             throw new ConflictException("购物车为空", List.of(new FieldErrorVO("cart", "购物车为空")));
@@ -70,7 +71,7 @@ public class OrderServiceImpl implements OrderService {
         if (business.getStatus() != BusinessStatus.OPEN) {
             throw new ConflictException("商家未营业", List.of(new FieldErrorVO("businessId", "商家未营业")));
         }
-        DeliveryAddress address = loadAddress(request.deliveryAddressId());
+        DeliveryAddress address = loadOwnedAddress(request.deliveryAddressId(), userId);
         List<OrderDetail> details = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
 
@@ -87,15 +88,15 @@ public class OrderServiceImpl implements OrderService {
             }
             BigDecimal subtotal = food.getPrice().multiply(BigDecimal.valueOf(cart.getQuantity()));
             totalAmount = totalAmount.add(subtotal);
-            details.add(buildDetail(food, cart.getQuantity(), subtotal));
+            details.add(orderSnapshotAssembler.buildDetail(food, cart.getQuantity(), subtotal));
         }
 
         // 先预占库存，确保未支付订单已经锁定商品数量。
-        reserveStocks(details);
+        orderStockManager.reserve(details);
 
         Orders order = Orders.builder()
                 .id(orderMapper.nextId())
-                .orderNo(buildOrderNo())
+                .orderNo(buildOrderNo(userId))
                 .userId(userId)
                 .businessId(business.getId())
                 .userNickname(user.getNickname())
@@ -126,60 +127,51 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public PageResult<OrderSummaryVO> list(Integer businessId, OrderStatus orderStatus, int page, int pageSize) {
-        if (page < CommonConstants.DEFAULT_PAGE) {
-            page = CommonConstants.DEFAULT_PAGE;
-        }
-        if (pageSize < 1) {
-            pageSize = CommonConstants.DEFAULT_PAGE_SIZE;
-        }
+        int normalizedPage = PageResult.normalizePage(page);
+        int normalizedPageSize = PageResult.normalizePageSize(pageSize);
         Integer userId = CurrentUserContext.userId();
+        UserRole role = CurrentUserContext.role();
         List<Integer> ownedBusinessIds = null;
-        if (CurrentUserContext.role() == UserRole.BUSINESS) {
+        if (role == UserRole.BUSINESS) {
             ownedBusinessIds = accessService.ownedBusinessIds(userId);
             if (businessId != null && !ownedBusinessIds.contains(businessId)) {
                 throw new ForbiddenException("无权查看该商家的订单");
             }
             if (ownedBusinessIds.isEmpty() && businessId == null) {
-                return PageResult.of(0, page, pageSize, List.of());
+                return PageResult.of(0, normalizedPage, normalizedPageSize, List.of());
             }
         }
-        long total = orderMapper.count(
-                userId,
-                CurrentUserContext.role(),
-                ownedBusinessIds,
-                businessId,
-                orderStatus
-        );
+        long total = orderMapper.count(userId, role, ownedBusinessIds, businessId, orderStatus);
         List<Orders> orders = orderMapper.list(
                 userId,
-                CurrentUserContext.role(),
+                role,
                 ownedBusinessIds,
                 businessId,
                 orderStatus,
-                (page - 1) * pageSize,
-                pageSize
+                (normalizedPage - 1) * normalizedPageSize,
+                normalizedPageSize
         );
         List<OrderSummaryVO> records = new ArrayList<>(orders.size());
         for (Orders order : orders) {
-            records.add(toSummary(order));
+            records.add(orderSnapshotAssembler.toSummaryVO(order, orderMapper.details(order.getId())));
         }
-        return PageResult.of(total, page, pageSize, records);
+        return PageResult.of(total, normalizedPage, normalizedPageSize, records);
     }
 
     @Override
     public OrderDetailVO get(Integer id) {
         Orders order = loadOrder(id);
-        ensureReadable(order);
-        return new OrderDetailVO(order, snapshotAddress(order), orderMapper.details(order.getId()));
+        orderTransitionValidator.ensureReadable(order);
+        return orderSnapshotAssembler.toDetailVO(order, orderMapper.details(order.getId()));
     }
 
     @Override
     @Transactional
     public void status(Integer id, OrderStatusRequest request) {
         Orders order = loadOrder(id);
-        ensureReadable(order);
+        orderTransitionValidator.ensureReadable(order);
         OrderStatus targetStatus = request.orderStatus();
-        ensureStatusTransitionAllowed(order, targetStatus);
+        orderTransitionValidator.ensureTransitionAllowed(order, targetStatus);
         if (Objects.equals(order.getOrderStatus(), targetStatus)) {
             throw new BadRequestException("订单状态未发生变化");
         }
@@ -190,9 +182,9 @@ public class OrderServiceImpl implements OrderService {
         }
 
         if (targetStatus == OrderStatus.PAID) {
-            consumeReservedStocks(order);
+            orderStockManager.consumeReserved(orderMapper.details(order.getId()));
         } else if (targetStatus == OrderStatus.CANCELED) {
-            releaseReservedStocks(order);
+            orderStockManager.releaseReserved(orderMapper.details(order.getId()));
         }
     }
 
@@ -204,143 +196,18 @@ public class OrderServiceImpl implements OrderService {
         return order;
     }
 
-    private void ensureReadable(Orders order) {
-        UserRole role = CurrentUserContext.role();
-        if (role == UserRole.ADMIN) {
-            return;
-        }
-        if (role == UserRole.CUSTOMER && !order.getUserId().equals(CurrentUserContext.userId())) {
-            throw new ForbiddenException("无权查看订单");
-        }
-        if (role == UserRole.BUSINESS) {
-            List<Integer> ownedBusinessIds = accessService.ownedBusinessIds(CurrentUserContext.userId());
-            if (!ownedBusinessIds.contains(order.getBusinessId())) {
-                throw new ForbiddenException("无权查看订单");
-            }
-        }
-    }
-
-    private DeliveryAddress loadAddress(Integer addressId) {
+    private DeliveryAddress loadOwnedAddress(Integer addressId, Integer userId) {
         DeliveryAddress address = addressMapper.findByIdAny(addressId);
         if (address == null) {
             throw new NotFoundException("收货地址不存在");
         }
-        if (!address.getUserId().equals(CurrentUserContext.userId())) {
+        if (!address.getUserId().equals(userId)) {
             throw new ForbiddenException("无权使用该地址");
         }
         return address;
     }
 
-    private User loadCurrentUser() {
-        User user = userMapper.findById(CurrentUserContext.userId());
-        if (user == null) {
-            throw new NotFoundException("用户不存在");
-        }
-        if (user.getStatus() != CommonConstants.USER_STATUS_ACTIVE) {
-            throw new ForbiddenException("账号已禁用");
-        }
-        return user;
-    }
-
-    private OrderDetail buildDetail(Food food, Integer quantity, BigDecimal subtotal) {
-        return new OrderDetail(
-                null,
-                null,
-                food.getId(),
-                quantity,
-                food.getName(),
-                food.getPrice(),
-                subtotal
-        );
-    }
-
-    private OrderSummaryVO toSummary(Orders order) {
-        List<OrderDetail> details = orderMapper.details(order.getId());
-        Business business = snapshotBusiness(order);
-        DeliveryAddressVO addressVO = DeliveryAddressVO.from(snapshotAddress(order));
-        return new OrderSummaryVO(order, business, addressVO, details == null ? 0 : details.size());
-    }
-
-    private void ensureStatusTransitionAllowed(Orders order, OrderStatus targetStatus) {
-        UserRole role = CurrentUserContext.role();
-        if (role == UserRole.CUSTOMER) {
-            if (!order.getUserId().equals(CurrentUserContext.userId())) {
-                throw new ForbiddenException("无权修改订单");
-            }
-            if (targetStatus != OrderStatus.PAID && targetStatus != OrderStatus.CANCELED) {
-                throw new BadRequestException("当前订单状态不允许这样修改");
-            }
-            validateLifecycleTransition(order, targetStatus);
-        } else if (role == UserRole.BUSINESS) {
-            List<Integer> ownedBusinessIds = accessService.ownedBusinessIds(CurrentUserContext.userId());
-            if (!ownedBusinessIds.contains(order.getBusinessId())) {
-                throw new ForbiddenException("无权修改订单");
-            }
-            if (order.getOrderStatus() != OrderStatus.PAID || targetStatus != OrderStatus.COMPLETED) {
-                throw new BadRequestException("当前订单状态不允许这样修改");
-            }
-        } else if (role == UserRole.ADMIN) {
-            validateLifecycleTransition(order, targetStatus);
-        } else {
-            throw new ForbiddenException("无权修改订单");
-        }
-    }
-
-    private void validateLifecycleTransition(Orders order, OrderStatus targetStatus) {
-        if (order.getOrderStatus() == OrderStatus.UNPAID
-                && (targetStatus == OrderStatus.PAID || targetStatus == OrderStatus.CANCELED)) {
-            return;
-        }
-        if (order.getOrderStatus() == OrderStatus.PAID && targetStatus == OrderStatus.COMPLETED) {
-            return;
-        }
-        throw new BadRequestException("当前订单状态不允许这样修改");
-    }
-
-    private void reserveStocks(List<OrderDetail> details) {
-        applyStockChange(details, foodMapper::reserveStock);
-    }
-
-    private void consumeReservedStocks(Orders order) {
-        applyStockChange(orderMapper.details(order.getId()), foodMapper::consumeReservedStock);
-    }
-
-    private void releaseReservedStocks(Orders order) {
-        applyStockChange(orderMapper.details(order.getId()), foodMapper::releaseReservedStock);
-    }
-
-    private void applyStockChange(List<OrderDetail> details, ToIntBiFunction<Integer, Integer> stockOperation) {
-        for (OrderDetail detail : details) {
-            int affected = stockOperation.applyAsInt(detail.getFoodId(), detail.getQuantity());
-            if (affected == 0) {
-                throw new ConflictException("库存不足", List.of(new FieldErrorVO("stock", "库存不足")));
-            }
-        }
-    }
-
-    private DeliveryAddress snapshotAddress(Orders order) {
-        return DeliveryAddress.builder()
-                .id(order.getDeliveryAddressId())
-                .userId(order.getUserId())
-                .address(order.getReceiverAddress())
-                .contactName(order.getReceiverName())
-                .contactTel(order.getReceiverTel())
-                .contactGender(order.getReceiverGender())
-                .isDeleted(CommonConstants.NOT_DELETED)
-                .build();
-    }
-
-    private Business snapshotBusiness(Orders order) {
-        // 订单详情和列表都只读快照，避免商家后续改名改地址影响历史订单。
-        return Business.builder()
-                .id(order.getBusinessId())
-                .name(order.getBusinessName())
-                .address(order.getBusinessAddress())
-                .deliveryPrice(order.getDeliveryPrice())
-                .build();
-    }
-
-    private String buildOrderNo() {
-        return "O" + System.currentTimeMillis() + CurrentUserContext.userId() + ThreadLocalRandom.current().nextInt(1000, 10000);
+    private String buildOrderNo(Integer userId) {
+        return "O" + System.currentTimeMillis() + userId + ThreadLocalRandom.current().nextInt(1000, 10000);
     }
 }

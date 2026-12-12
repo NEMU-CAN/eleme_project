@@ -1,7 +1,6 @@
 package com.iteleme.backend.service.impl;
 
 import com.iteleme.backend.constant.BusinessStatus;
-import com.iteleme.backend.constant.CommonConstants;
 import com.iteleme.backend.constant.FoodStatus;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.dto.CartItemSaveRequest;
@@ -47,8 +46,8 @@ public class CartServiceImpl implements CartService {
     @Transactional
     public CartItemVO add(CartItemSaveRequest request) {
         accessService.ensureCustomer();
-        int quantity = request.quantity() == null ? CommonConstants.DEFAULT_CART_QUANTITY : request.quantity();
-        if (quantity < CommonConstants.MIN_CART_QUANTITY) {
+        int quantity = request.quantity() == null ? Cart.DEFAULT_QUANTITY : request.quantity();
+        if (quantity < Cart.MIN_QUANTITY) {
             throw new BadRequestException("数量必须大于0");
         }
 

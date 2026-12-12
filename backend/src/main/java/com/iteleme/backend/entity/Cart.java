@@ -8,6 +8,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Cart {
+    public static final int DEFAULT_QUANTITY = 1;
+    public static final int MIN_QUANTITY = 1;
+
     private Integer id;
     private Integer userId;
     private Integer businessId;

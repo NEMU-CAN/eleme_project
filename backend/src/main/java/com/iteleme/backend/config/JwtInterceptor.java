@@ -1,5 +1,6 @@
 package com.iteleme.backend.config;
 
+import com.iteleme.backend.constant.UserStatusConstants;
 import com.iteleme.backend.context.CurrentUserContext;
 import com.iteleme.backend.context.LoginUser;
 import com.iteleme.backend.entity.User;
@@ -43,7 +44,7 @@ public class JwtInterceptor implements HandlerInterceptor {
             throw new UnauthorizedException("登录已失效，请重新登录");
         }
         User user = userMapper.findById(currentUser.userId());
-        if (user == null || user.getStatus() != 0) {
+        if (user == null || !UserStatusConstants.isActive(user.getStatus())) {
             throw new UnauthorizedException("账号不可用");
         }
         String currentTokenHash = jwtUtil.hash(token);
