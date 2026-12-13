@@ -117,6 +117,20 @@ export interface BackendOrderSummaryVO {
   itemCount: number
 }
 
+export interface BackendPointsEntry {
+  type: 'ORDER' | 'REDEEM' | 'EXPIRE'
+  delta: number
+  createdAt: string
+  expiresAt: string | null
+  reference: string
+}
+
+export interface BackendPoints {
+  balance: number
+  entries: BackendPointsEntry[]
+  cost: number
+}
+
 export interface BackendPageResult<T> {
   total: number
   page: number
@@ -341,6 +355,15 @@ function encodePath(value: string | number) {
 }
 
 export const elemeApi = {
+  getPoints() {
+    return request<BackendPoints>('/api/points')
+  },
+  redeemPoints(requestId: string) {
+    return request<void>('/api/points/redeem', {
+      method: 'POST',
+      body: JSON.stringify({ requestId }),
+    })
+  },
   login(payload: LoginRequest) {
     return request<BackendUser>('/api/login', {
       method: 'POST',

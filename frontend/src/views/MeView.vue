@@ -209,6 +209,11 @@ async function logout() {
         <span class="me-row__label">{{ user?.role === 1 ? '商家中心' : '我要开店' }}</span>
         <UiIcon class="me-row__arrow" name="chevronRight" :size="16" />
       </button>
+      <button type="button" class="me-row" @click="router.push('/points')">
+        <span class="me-row__icon"><UiIcon name="invoice" :size="22" /></span>
+        <span class="me-row__label">积分中心</span>
+        <UiIcon class="me-row__arrow" name="chevronRight" :size="16" />
+      </button>
       <button type="button" class="me-row" @click="goCustomerService">
         <span class="me-row__icon"><UiIcon name="headphone" :size="22" /></span>
         <span class="me-row__label">我的客服</span>
