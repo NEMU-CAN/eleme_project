@@ -26,3 +26,14 @@ app:
     secret: eleme-backend-secret-change-in-production
     # Token过期时间（小时）
     expire-hours: 24
+  api-monitoring:
+    # 内嵌监控面板地址：http://127.0.0.1:8888/apistat
+    enabled: true
+    bind-address: 127.0.0.1
+    dashboard-port: 8888
+    dashboard-path: /apistat
+    # 单个接口每秒完成的请求数超过此值时触发告警
+    tps-threshold: 20
+    history-seconds: 60
+    alert-cooldown-seconds: 30
+    refresh-interval-millis: 1000
