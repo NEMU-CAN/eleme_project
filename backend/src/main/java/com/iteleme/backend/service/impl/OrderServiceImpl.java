@@ -28,6 +28,7 @@ import com.iteleme.backend.mapper.OrderMapper;
 import com.iteleme.backend.mapper.UserMapper;
 import com.iteleme.backend.service.AccessService;
 import com.iteleme.backend.service.OrderService;
+import com.iteleme.backend.service.PointsService;
 import com.iteleme.backend.vo.DeliveryAddressVO;
 import com.iteleme.backend.vo.OrderDetailVO;
 import com.iteleme.backend.vo.OrderSummaryVO;
@@ -52,6 +53,7 @@ public class OrderServiceImpl implements OrderService {
     private final BusinessMapper businessMapper;
     private final UserMapper userMapper;
     private final AccessService accessService;
+    private final PointsService pointsService;
 
     @Override
     @Transactional
@@ -189,6 +191,7 @@ public class OrderServiceImpl implements OrderService {
 
         if (targetStatus == OrderStatus.PAID) {
             consumeReservedStocks(order);
+            pointsService.reward(order);
         } else if (targetStatus == OrderStatus.CANCELED) {
             releaseReservedStocks(order);
         }

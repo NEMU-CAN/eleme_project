@@ -54,6 +54,12 @@ const router = createRouter({
       meta: { title: '我的' },
     },
     {
+      path: '/points',
+      name: 'points',
+      component: () => import('@/views/PointsView.vue'),
+      meta: { title: '积分中心' },
+    },
+    {
       path: '/customer-service',
       name: 'customer-service',
       component: () => import('@/views/CustomerServiceView.vue'),
