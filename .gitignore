@@ -10,3 +10,10 @@ mvnw.ps1
 /.m2/
 /.vscode/
 /HELP.md
+
+# Generated verification intermediates retained locally (files are not deleted)
+/tmp/
+/output/video/page@*.webm
+/output/video/api-monitoring-demo.webm
+/docs/api-monitoring/assets/dashboard-alert.png
+/docs/api-monitoring/assets/dashboard-preview.png

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>饿了么 API 监控</title>
+  <style>
+    :root { color-scheme: light; --ink: #17212b; --muted: #687381; --line: #dce3e8; --paper: #f3f6f7; --panel: #fff; --cyan: #0097a7; --navy: #16324f; --red: #c2413b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: Inter, "Microsoft YaHei", system-ui, sans-serif; }
+    main { width: min(1180px, calc(100% - 36px)); margin: 0 auto; padding: 42px 0 56px; }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 28px; }
+    .eyebrow { margin: 0 0 8px; color: var(--cyan); font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(30px, 5vw, 54px); letter-spacing: -.045em; line-height: .98; }
+    .status { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #2f9e66; box-shadow: 0 0 0 5px #dff4e8; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); background: var(--panel); }
+    .metric { min-height: 132px; padding: 22px; border-right: 1px solid var(--line); }
+    .metric:last-child { border-right: 0; }
+    .label { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .value { margin-top: 18px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: clamp(28px, 4vw, 42px); font-weight: 700; letter-spacing: -.06em; }
+    .unit { margin-left: 6px; color: var(--muted); font: 500 12px Inter, sans-serif; letter-spacing: 0; }
+    .section { margin-top: 18px; border: 1px solid var(--line); background: var(--panel); }
+    .section-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+    h2 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+    .threshold { color: var(--muted); font-size: 12px; }
+    .chart-wrap { position: relative; height: 260px; padding: 20px; }
+    canvas { width: 100%; height: 100%; display: block; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 14px 18px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .endpoint { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--navy); }
+    .danger { color: var(--red); }
+    .empty { padding: 34px; color: var(--muted); text-align: center; }
+    footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 16px; color: var(--muted); font-size: 11px; }
+    @media (max-width: 760px) { header { align-items: start; flex-direction: column; } .grid { grid-template-columns: repeat(2, 1fr); } .metric:nth-child(2) { border-right: 0; } .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><p class="eyebrow">Live observability</p><h1>API 运行监控</h1></div>
+    <div class="status"><span class="dot"></span><span id="status">正在连接监控服务</span></div>
+  </header>
+  <section class="grid" aria-label="核心指标">
+    <div class="metric"><div class="label">当前吞吐</div><div class="value"><span id="currentTps">0</span><span class="unit">TPS</span></div></div>
+    <div class="metric"><div class="label">峰值吞吐</div><div class="value"><span id="peakTps">0</span><span class="unit">TPS</span></div></div>
+    <div class="metric"><div class="label">累计请求</div><div class="value" id="totalRequests">0</div></div>
+    <div class="metric"><div class="label">平均响应</div><div class="value"><span id="averageDuration">0</span><span class="unit">ms</span></div></div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>最近一分钟 TPS</h2><div class="threshold">告警阈值：<strong id="threshold">0</strong> TPS</div></div>
+    <div class="chart-wrap"><canvas id="chart" aria-label="TPS 趋势图"></canvas></div>
+  </section>
+  <section class="section">
+    <div class="section-head"><h2>接口明细</h2><div class="threshold">错误请求：<strong id="errors">0</strong></div></div>
+    <div class="table-wrap"><table><thead><tr><th>接口</th><th>当前 TPS</th><th>峰值 TPS</th><th>请求数</th><th>错误数</th><th>平均耗时</th><th>最后状态</th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty">等待 API 请求进入…</div></div>
+  </section>
+  <footer><span>数据每秒自动刷新 · 本机内嵌 SimpleHttpServer</span><span id="updated">—</span></footer>
+</main>
+<script>
+  const API_URL = '__DASHBOARD_PATH__/api/metrics';
+  const REFRESH_INTERVAL = __REFRESH_INTERVAL__;
+  const $ = (id) => document.getElementById(id);
+  const format = new Intl.NumberFormat('zh-CN');
+
+  function drawChart(points, threshold) {
+    const canvas = $('chart');
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    canvas.width = width * ratio; canvas.height = height * ratio;
+    const ctx = canvas.getContext('2d'); ctx.scale(ratio, ratio);
+    const pad = { left: 42, right: 14, top: 14, bottom: 26 };
+    const innerW = width - pad.left - pad.right, innerH = height - pad.top - pad.bottom;
+    const values = points.map(p => p.tps);
+    const max = Math.max(5, threshold + 1, ...values);
+    ctx.font = '11px Inter, sans-serif'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = pad.top + innerH * i / 4;
+      ctx.strokeStyle = '#e5eaed'; ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+      ctx.fillStyle = '#7b8590'; ctx.textAlign = 'right'; ctx.fillText(Math.round(max * (4 - i) / 4), pad.left - 9, y + 4);
+    }
+    const thresholdY = pad.top + innerH - threshold / max * innerH;
+    ctx.setLineDash([5, 5]); ctx.strokeStyle = '#c2413b'; ctx.beginPath(); ctx.moveTo(pad.left, thresholdY); ctx.lineTo(width - pad.right, thresholdY); ctx.stroke(); ctx.setLineDash([]);
+    if (!points.length) return;
+    const xAt = (i) => pad.left + (points.length === 1 ? 0 : i / (points.length - 1) * innerW);
+    const yAt = (v) => pad.top + innerH - v / max * innerH;
+    ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(xAt(i), yAt(p.tps)) : ctx.moveTo(xAt(i), yAt(p.tps)));
+    ctx.lineTo(xAt(points.length - 1), pad.top + innerH); ctx.lineTo(xAt(0), pad.top + innerH); ctx.closePath();
+    const fill = ctx.createLinearGradient(0, pad.top, 0, pad.top + innerH); fill.addColorStop(0, 'rgba(0,151,167,.28)'); fill.addColorStop(1, 'rgba(0,151,167,.02)'); ctx.fillStyle = fill; ctx.fill();
+    ctx.beginPath(); points.forEach((p, i) => i ? ctx.lineTo(xAt(i), yAt(p.tps)) : ctx.moveTo(xAt(i), yAt(p.tps)));
+    ctx.strokeStyle = '#0097a7'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#7b8590';
+    [0, Math.floor((points.length - 1) / 2), points.length - 1].forEach((i, position) => {
+      ctx.textAlign = position === 0 ? 'left' : position === 2 ? 'right' : 'center';
+      ctx.fillText(new Date(points[i].time).toLocaleTimeString('zh-CN', { hour12: false }), xAt(i), height - 7);
+    });
+  }
+
+  function render(data) {
+    $('currentTps').textContent = format.format(data.currentTps); $('peakTps').textContent = format.format(data.peakTps);
+    $('totalRequests').textContent = format.format(data.totalRequests); $('averageDuration').textContent = data.averageDurationMillis.toFixed(2);
+    $('threshold').textContent = format.format(data.tpsThreshold); $('errors').textContent = format.format(data.errorRequests);
+    $('updated').textContent = '更新于 ' + new Date(data.generatedAt).toLocaleTimeString('zh-CN', { hour12: false });
+    $('status').textContent = data.currentTps > data.tpsThreshold ? 'TPS 已超过告警阈值' : '监控服务运行正常';
+    document.querySelector('.dot').style.background = data.currentTps > data.tpsThreshold ? '#c2413b' : '#2f9e66';
+    $('rows').innerHTML = data.endpoints.map(item => `<tr><td class="endpoint">${escapeHtml(item.endpoint)}</td><td class="${item.currentTps > data.tpsThreshold ? 'danger' : ''}">${item.currentTps}</td><td>${item.peakTps}</td><td>${format.format(item.totalRequests)}</td><td class="${item.errorRequests ? 'danger' : ''}">${item.errorRequests}</td><td>${item.averageDurationMillis.toFixed(2)} ms</td><td>${item.lastStatus}</td></tr>`).join('');
+    $('empty').style.display = data.endpoints.length ? 'none' : 'block'; drawChart(data.timeline, data.tpsThreshold);
+  }
+  function escapeHtml(value) { const el = document.createElement('span'); el.textContent = value; return el.innerHTML; }
+  async function refresh() { try { const response = await fetch(API_URL, { cache: 'no-store' }); if (!response.ok) throw new Error(response.status); render(await response.json()); } catch (error) { $('status').textContent = '监控数据暂不可用'; document.querySelector('.dot').style.background = '#c2413b'; } }
+  window.addEventListener('resize', refresh); refresh(); setInterval(refresh, REFRESH_INTERVAL);
+</script>
+</body>
+</html>
